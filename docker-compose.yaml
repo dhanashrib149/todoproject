@@ -1,0 +1,22 @@
+services:
+  web:
+    build: .
+    image: flowdo-todo:latest
+    container_name: flowdo-todo
+    ports:
+      - "8000:8000"
+    environment:
+      - NODE_ENV=development
+      - PORT=8000
+      # Persist tasks in a named volume so they survive `docker compose down`
+      - DATA_FILE=/app/data/tasks.json
+    volumes:
+      - flowdo-data:/app/data
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  flowdo-data:

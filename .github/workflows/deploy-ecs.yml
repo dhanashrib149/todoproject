@@ -1,0 +1,37 @@
+name: Deploy FlowDo to ECS
+
+# Push to main → test → build → push to ECR → roll out on ECS Fargate.
+# Required GitHub secrets: AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY
+# Required GitHub variables: AWS_REGION (e.g. ap-south-1), ECS_CLUSTER, ECS_SERVICE
+on:
+  push:
+    branches: [main]
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm ci
+      - run: npm test
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - uses: aws-actions/amazon-ecr-login@v2
+      - name: Build & push to ECR
+        run: |
+          ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
+          ECR=$ACCOUNT.dkr.ecr.${{ vars.AWS_REGION }}.amazonaws.com/flowdo
+          docker build -t $ECR:${{ github.sha }} .
+          docker push $ECR:${{ github.sha }}
+          echo "ECR_IMAGE=$ECR:${{ github.sha }}" >> $GITHUB_ENV
+      - name: Deploy to ECS
+        run: |
+          aws ecs update-service --cluster ${{ vars.ECS_CLUSTER }} \
+            --service ${{ vars.ECS_SERVICE }} --force-new-deployment \
+            --region ${{ vars.AWS_REGION }}
